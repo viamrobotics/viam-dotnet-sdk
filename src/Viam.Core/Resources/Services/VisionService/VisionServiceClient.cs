@@ -13,8 +13,8 @@ using Viam.Component.Camera.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 using Viam.Service.Vision.V1;
 
 using GetPropertiesRequest = Viam.Service.Vision.V1.GetPropertiesRequest;
@@ -29,9 +29,30 @@ namespace Viam.Core.Resources.Services.VisionService
 
         public override DateTime? LastReconfigured { get; }
 
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
         public static async Task<IVisionServiceClient> FromMachine(
-            IMachineClient client, 
-            string name, 
+            IMachineClient client,
+            string name,
             TimeSpan? timeout = null,
             CancellationToken token = default)
         {
@@ -53,11 +74,35 @@ namespace Viam.Core.Resources.Services.VisionService
             return client;
         }
 
-        public async Task<(Image Image, Classification[] Classifications, Detection[] Detections, PointCloudObject[] Objects)> CaptureAllFromCamera(string cameraName,
+        public async ValueTask<Struct?> DoCommand(Struct command,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name, command]);
+                var res = await Client.DoCommandAsync(
+                        new DoCommandRequest() { Name = Name, Command = command },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res?.Result);
+                return res?.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
+        public async Task<(Image Image, Classification[] Classifications, Detection[] Detections, PointCloudObject[] Objects, Detection3D[] Detections3D, Struct? Extra)> CaptureAllFromCamera(string cameraName,
             bool returnImage,
             bool returnClassifications,
             bool returnDetections,
             bool returnObjectPointClouds,
+            bool returnDetections3D = false,
             Struct? extra = null,
             TimeSpan? timeout = null,
             CancellationToken cancellationToken = default)
@@ -75,6 +120,7 @@ namespace Viam.Core.Resources.Services.VisionService
                         ReturnClassifications = returnClassifications,
                         ReturnDetections = returnDetections,
                         ReturnObjectPointClouds = returnObjectPointClouds,
+                        ReturnDetections3D = returnDetections3D,
                         Extra = extra
                     },
                     deadline: timeout.ToDeadline(),
@@ -83,7 +129,8 @@ namespace Viam.Core.Resources.Services.VisionService
                 var classifications = res.Classifications.Count > 0 ? res.Classifications.ToArray() : [];
                 var detections = res.Detections.Count > 0 ? res.Detections.ToArray() : [];
                 var objects = res.Objects.Count > 0 ? res.Objects.ToArray() : [];
-                return (res.Image, classifications, detections, objects);
+                var detections3D = res.Detections3D.Count > 0 ? res.Detections3D.ToArray() : [];
+                return (res.Image, classifications, detections, objects, detections3D, res.Extra);
             }
             catch (Exception ex)
             {
@@ -191,9 +238,33 @@ namespace Viam.Core.Resources.Services.VisionService
             }
         }
 
+        public async Task<Detection3D[]> GetDetections3D(string cameraName,
+            Struct? extra = null,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetDetections3DAsync(
+                        new GetDetections3DRequest() { Name = Name, CameraName = cameraName, Extra = extra },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res);
+                return res.Detections3D.ToArray();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
         public async Task<PointCloudObject[]> GetObjectPointClouds(
             string cameraName,
-            MimeType mimeType, 
+            MimeType mimeType,
             Struct? extra = null,
             TimeSpan? timeout = null,
             CancellationToken cancellationToken = default)
@@ -217,7 +288,7 @@ namespace Viam.Core.Resources.Services.VisionService
             }
         }
 
-        public async Task<(bool ClassificationsSupported, bool DetectionsSupported, bool ObjectPointCloudsSupported)> GetProperties(Struct? extra = null,
+        public async Task<(bool ClassificationsSupported, bool DetectionsSupported, bool ObjectPointCloudsSupported, string? DefaultCamera, bool Detections3DSupported)> GetProperties(Struct? extra = null,
             TimeSpan? timeout = null,
             CancellationToken cancellationToken = default)
         {
@@ -231,7 +302,8 @@ namespace Viam.Core.Resources.Services.VisionService
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
                 Logger.LogMethodInvocationSuccess(results: res);
-                return (res.ClassificationsSupported, res.DetectionsSupported, res.ObjectPointCloudsSupported);
+                return (res.ClassificationsSupported, res.DetectionsSupported, res.ObjectPointCloudsSupported,
+                    res.HasDefaultCamera ? res.DefaultCamera : null, res.Detections3DSupported);
             }
             catch (Exception ex)
             {

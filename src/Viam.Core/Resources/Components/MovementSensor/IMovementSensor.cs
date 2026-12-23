@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using Google.Protobuf.WellKnownTypes;
 using Viam.Common.V1;
 using Viam.Core.Resources.Components.Sensor;
-using Viam.Contracts;
+using Viam.Api;
 
 namespace Viam.Core.Resources.Components.MovementSensor
 {
@@ -42,7 +42,7 @@ namespace Viam.Core.Resources.Components.MovementSensor
             TimeSpan? timeout = null,
             CancellationToken cancellationToken = default);
 
-        ValueTask<Geometry[]> GetGeometries(Struct? extra = null,
+        new ValueTask<Geometry[]> GetGeometries(Struct? extra = null,
             TimeSpan? timeout = null,
             CancellationToken cancellationToken = default);
     }

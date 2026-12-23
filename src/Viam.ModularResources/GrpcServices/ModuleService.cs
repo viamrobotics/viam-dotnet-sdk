@@ -1,6 +1,6 @@
 ﻿using Grpc.Core;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 using Viam.Core;
 using Viam.Core.Clients;
 using Viam.Core.Grpc;
@@ -11,7 +11,11 @@ using grpcRobotService = Viam.Module.V1.ModuleService;
 
 namespace Viam.ModularResources.GrpcServices
 {
-    public class ModuleService(IServiceProvider services, ILoggerFactory loggerFactory, IMachineClientAccessor machineClientAccessor)
+    public class ModuleService(
+        IServiceProvider services,
+        ILoggerFactory loggerFactory,
+        IMachineClientAccessor machineClientAccessor,
+        ModuleArguments? arguments = null)
         : grpcRobotService.ModuleServiceBase
     {
         private static readonly SemaphoreSlim ParentAddressLock = new(1);
@@ -22,65 +26,49 @@ namespace Viam.ModularResources.GrpcServices
         public override async Task<AddResourceResponse> AddResource(AddResourceRequest request,
             ServerCallContext context)
         {
-            _logger.LogDebug("Starting AddResource...");
             var config = request.Config;
-            var subType = SubType.FromString(config.Api);
-            var model = Model.FromString(config.Model);
-            _logger.LogDebug("Adding resource {Name} {SubType} {Model} with dependencies: {Dependencies}.",
-                config.Name,
-                subType,
-                model,
-                request.Dependencies.Count == 0 ? "n/a" : string.Join(",", request.Dependencies.Select(x => x)));
+            var (resourceName, model) = ParseConfig(config);
+            _logger.LogDebug("Adding resource {ResourceName} {Model} with dependencies: {Dependencies}.",
+                resourceName, model,
+                request.Dependencies.Count == 0 ? "n/a" : string.Join(",", request.Dependencies));
 
+            var resourceManager = services.GetRequiredService<ResourceManager>();
+            if (resourceManager.GetResource(resourceName) != null)
+                throw new RpcException(new global::Grpc.Core.Status(StatusCode.AlreadyExists, $"Resource {resourceName} already exists"));
+
+            var resource = resourceManager.CreateResource(resourceName, model);
             try
             {
-                var client = await GetMachineClient();
-
-                var remoteResourceNames = await client.ResourceNamesAsync();
-                foreach (var name in remoteResourceNames)
-                {
-                    _logger.LogDebug("Found remote resource {ResourceName}", name);
-                }
-
-                _logger.LogDebug("Want to add resource {ResourceName} {ResourceSubType} {ResourceModel}", config.Name, subType, model);
-                var resourceManager = services.GetRequiredService<ResourceManager>();
-                var resource = resourceManager.ResolveService(config.Name, subType, model)
-                               ?? throw new Exception($"Unable to find resource {config.Name} {subType} {model}");
-                _logger.LogDebug("Got resource {Name}", resource.Name);
-
-                Dependencies dependencies = new();
-                foreach (var dep in request.Dependencies.Select(GrpcExtensions.ToResourceName))
-                {
-                    _logger.LogDebug("Loading dependency {ResourceName}", dep);
-                    var depClient = await GetRemoteResource(dep, client);
-                    dependencies.Add(dep, depClient);
-                }
-                _logger.LogDebug("Got dependencies {Dependencies}",
-                    string.Join(",", dependencies.Select(x => x.ToString())));
-
+                var dependencies = await GetDependencies(request.Dependencies);
                 await ReconfigureResource(resource, config, dependencies);
-                return new AddResourceResponse();
             }
-            catch (ResourceCreatorRegistrationNotFoundException)
+            catch
             {
-                _logger.LogDebug("Failed to find resource creator for {Model}", model);
+                // Don't keep a half-configured resource around: a later AddResource must start from scratch.
+                await resourceManager.RemoveResource(resourceName);
                 throw;
             }
+
+            return new AddResourceResponse();
         }
 
         public override async Task<ReadyResponse> Ready(ReadyRequest request, ServerCallContext context)
         {
             _logger.LogDebug("Calling ready...");
             _logger.LogDebug("Dialing parent...");
-            // We need to force the correct URI scheme so we pre-pend file://
-            await SetParentAddress(new Uri($"file://{request.ParentAddress}")).ConfigureAwait(false);
+            await SetParentAddress(ParseParentAddress(request.ParentAddress, arguments?.TcpMode ?? false))
+                .ConfigureAwait(false);
             _logger.LogDebug("Set parent address to {ParentAddress}", _parentAddress);
+
+            // Connect now, as the Python SDK does, so the module's logs start flowing to viam-server immediately
+            // rather than after the first resource with dependencies is added.
+            await GetMachineClient().ConfigureAwait(false);
 
             var serviceNameToModels = new Dictionary<(string, SubType), ICollection<Model>>();
             var resourceManager = services.GetRequiredService<ResourceManager>();
 
             _logger.LogDebug("Getting modular resources...");
-            foreach (var (_, resource) in resourceManager.RegisteredResources)
+            foreach (var resource in resourceManager.RegisteredResources.Values)
             {
                 _logger.LogInformation("Found modular service {ServiceName} {SubType}", resource.ServiceName,
                     resource.SubType);
@@ -116,54 +104,25 @@ namespace Viam.ModularResources.GrpcServices
             ServerCallContext context)
         {
             var config = request.Config;
-            var subType = SubType.FromString(config.Api);
-            var model = Model.FromString(config.Model);
-            _logger.LogDebug("Reconfiguring resource {Name} {SubType} {Model} with dependencies {Dependencies}",
-                config.Name,
-                subType,
-                model,
-                string.Join(",", request.Dependencies.Select(x => x)));
+            var (resourceName, model) = ParseConfig(config);
+            _logger.LogDebug("Reconfiguring resource {ResourceName} {Model} with dependencies {Dependencies}",
+                resourceName, model, string.Join(",", request.Dependencies));
+
             var resourceManager = services.GetRequiredService<ResourceManager>();
-            var resource = resourceManager.ResolveService(config.Name, subType, model) ??
-                           throw new Exception($"Unable to find resource {config.Name} {subType} {model}");
-
-            var client = await GetMachineClient();
-
-            var remoteResourceNames = await client.ResourceNamesAsync();
-            foreach (var name in remoteResourceNames)
-            {
-                _logger.LogDebug("Found remote resource {ResourceName}", name);
-            }
-
-            Dependencies dependencies = new();
-            foreach (var dep in request.Dependencies.Select(GrpcExtensions.ToResourceName))
-            {
-                _logger.LogDebug("Loading dependency {ResourceName}", dep);
-                var depClient = await GetRemoteResource(dep, client);
-                dependencies.Add(dep, depClient);
-            }
-            _logger.LogDebug("Got dependencies {Dependencies}",
-                string.Join(",", dependencies.Select(x => x.ToString())));
-
+            var resource = resourceManager.GetResource(resourceName) ?? resourceManager.CreateResource(resourceName, model);
+            var dependencies = await GetDependencies(request.Dependencies);
             await ReconfigureResource(resource, config, dependencies);
 
-            _logger.LogDebug("Done reconfiguring {ResourceName}", resource.Name);
-
+            _logger.LogDebug("Done reconfiguring {ResourceName}", resourceName);
             return new ReconfigureResourceResponse();
         }
 
         public override async Task<RemoveResourceResponse> RemoveResource(RemoveResourceRequest request,
             ServerCallContext context)
         {
-            var resourceManager = services.GetRequiredService<ResourceManager>();
             _logger.LogDebug("Removing resource {ResourceName}", request.Name);
-
-            // If the name contains a colon, try to parse it as a ViamResourceName
-            var removeOp = request.Name.Contains(':') && ViamResourceName.TryParse(request.Name, out var name)
-                ? resourceManager.RemoveResource(name.Name)
-                : resourceManager.RemoveResource(request.Name);
-            await removeOp;
-
+            var resourceManager = services.GetRequiredService<ResourceManager>();
+            await resourceManager.RemoveResource(request.Name);
             return new RemoveResourceResponse();
         }
 
@@ -171,15 +130,61 @@ namespace Viam.ModularResources.GrpcServices
             ServerCallContext context)
         {
             var config = request.Config;
-            var subType = SubType.FromString(config.Api);
-            var model = Model.FromString(config.Model);
+            var (resourceName, model) = ParseConfig(config);
             var resourceManager = services.GetRequiredService<ResourceManager>();
-            var resource = resourceManager.ResolveService(config.Name, subType, model) ??
-                           throw new Exception($"Unable to find resource {config.Name} {subType} {model}");
-            var dependencies = resource.ValidateConfig(config);
+
+            // Validation runs the model's static validator; no resource is created.
+            var dependencies = resourceManager.ValidateConfig(resourceName.SubType, model, config);
             var resp = new ValidateConfigResponse();
             resp.Dependencies.AddRange(dependencies);
             return Task.FromResult(resp);
+        }
+
+        private static (ViamResourceName ResourceName, Model Model) ParseConfig(App.V1.ComponentConfig config)
+        {
+            try
+            {
+                return (new ViamResourceName(SubType.FromString(config.Api), config.Name), Model.FromString(config.Model));
+            }
+            catch (ArgumentException ex)
+            {
+                throw new RpcException(new global::Grpc.Core.Status(StatusCode.InvalidArgument, ex.Message));
+            }
+        }
+
+        private async Task<Dependencies> GetDependencies(IEnumerable<string> dependencyNames)
+        {
+            Dependencies dependencies = new();
+            var names = dependencyNames.ToArray();
+            if (names.Length == 0)
+                return dependencies;
+
+            var client = await GetMachineClient();
+            foreach (var dep in names.Select(GrpcExtensions.ToResourceName))
+            {
+                _logger.LogDebug("Loading dependency {ResourceName}", dep);
+                dependencies.Add(dep, await client.GetComponent(dep));
+            }
+
+            return dependencies;
+        }
+
+        /// <summary>
+        /// Convert the parent address viam-server sends in the Ready request into a dialable URI: a Unix socket
+        /// path becomes a <c>file://</c> URI, and a <c>host:port</c> address (TCP mode) becomes <c>http://host:port</c>.
+        /// </summary>
+        internal static Uri ParseParentAddress(string parentAddress, bool tcpMode)
+        {
+            if (string.IsNullOrWhiteSpace(parentAddress))
+                throw new ArgumentException("Parent address is empty", nameof(parentAddress));
+
+            var isPath = !tcpMode && (Path.IsPathRooted(parentAddress) || parentAddress.Contains('\\'));
+            if (isPath)
+                return new Uri(Path.GetFullPath(parentAddress));
+
+            var schemeIndex = parentAddress.IndexOf("://", StringComparison.Ordinal);
+            var hostPort = schemeIndex >= 0 ? parentAddress[(schemeIndex + 3)..] : parentAddress;
+            return new Uri($"http://{hostPort.TrimEnd('/')}");
         }
 
         private static async ValueTask SetParentAddress(Uri parentAddress)
@@ -258,11 +263,6 @@ namespace Viam.ModularResources.GrpcServices
             }
 
             _logger.LogDebug("Reconfigured {ResourceName}", resource.Name);
-        }
-
-        private static async Task<IResourceBase> GetRemoteResource(ViamResourceName name, MachineClientBase machine)
-        {
-            return await machine.GetComponent(name);
         }
     }
 }

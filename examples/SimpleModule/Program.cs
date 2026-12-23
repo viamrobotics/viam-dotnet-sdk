@@ -3,12 +3,12 @@ using System.Text.Json.Serialization;
 using Google.Protobuf.Collections;
 using Google.Protobuf.WellKnownTypes;
 using Viam.App.V1;
-using Viam.Contracts.Resources;
+using Viam.Api.Resources;
 using Viam.Core.Resources;
 using Viam.Core.Resources.Components.Sensor;
 using Viam.ModularResources;
 using Viam.Serialization;
-using Model = Viam.Contracts.Resources.Model;
+using Model = Viam.Api.Resources.Model;
 
 var builder = ModuleBuilder.FromArgs(args);
 builder.RegisterComponent<ISensor, ModularSensor>();
@@ -53,7 +53,7 @@ public sealed class ModularSensor(ILogger<ModularSensor> logger, ViamResourceNam
 [StructMappable]
 public partial class Config
 {
-    [JsonPropertyName("bob")] 
+    [JsonPropertyName("bob")]
     public string Name { get; set; } = string.Empty;
     public CfgStruct? NullableStruct { get; set; }
     public CfgStruct Struct { get; set; } = new CfgStruct();

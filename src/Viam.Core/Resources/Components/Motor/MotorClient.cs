@@ -11,8 +11,9 @@ using Viam.Component.Motor.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
+using GetPropertiesRequest = Viam.Component.Motor.V1.GetPropertiesRequest;
 
 namespace Viam.Core.Resources.Components.Motor
 {
@@ -44,6 +45,27 @@ namespace Viam.Core.Resources.Components.Motor
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => Stop();
 
@@ -327,5 +349,26 @@ namespace Viam.Core.Resources.Components.Motor
         }
 
         public record Properties(bool PositionReporting);
+        public async ValueTask SetRPM(double rpm,
+            Struct? extra = null,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name, rpm]);
+                await Client.SetRPMAsync(new SetRPMRequest() { Name = Name, Rpm = rpm, Extra = extra },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
     }
 }

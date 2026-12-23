@@ -9,8 +9,8 @@ using Viam.Common.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 
 namespace Viam.Core.Resources.Components.Generic
 {
@@ -43,6 +43,27 @@ namespace Viam.Core.Resources.Components.Generic
         }
 
         public override DateTime? LastReconfigured { get; }
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override async ValueTask<Struct?> DoCommand(
             Struct command,
@@ -77,7 +98,10 @@ namespace Viam.Core.Resources.Components.Generic
             }
         }
 
-        public override ValueTask StopResource() => throw new NotImplementedException();
+        /// <summary>
+        /// A generic component has no Stop RPC, so there is nothing to stop.
+        /// </summary>
+        public override ValueTask StopResource() => ValueTask.CompletedTask;
 
 
         public async ValueTask<Geometry[]> GetGeometries(Struct? extra = null,

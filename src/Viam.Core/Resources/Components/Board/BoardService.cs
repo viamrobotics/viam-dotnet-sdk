@@ -1,10 +1,11 @@
 ﻿using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using System;
+using System.Linq;
 using System.Threading.Tasks;
 using Viam.Common.V1;
 using Viam.Component.Board.V1;
-using Viam.Contracts.Resources;
+using Viam.Api.Resources;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
 
@@ -16,11 +17,31 @@ namespace Viam.Core.Resources.Components.Board
         public static Service ServiceName => Service.BoardService;
         public static SubType SubType { get; } = SubType.Board;
 
+        public override async Task<global::Viam.Common.V1.GetStatusResponse> GetStatus(
+            global::Viam.Common.V1.GetStatusRequest request, ServerCallContext context)
+        {
+            try
+            {
+                logger.LogMethodInvocationStart(parameters: [request]);
+                var resource = (IResourceBase)context.UserState["resource"];
+                var status = await resource.GetStatus(context.GetTimeout(), context.CancellationToken)
+                    .ConfigureAwait(false);
+                var response = new global::Viam.Common.V1.GetStatusResponse() { Result = status };
+                logger.LogMethodInvocationSuccess(results: response);
+                return response;
+            }
+            catch (Exception ex)
+            {
+                logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
         public override async Task<DoCommandResponse> DoCommand(DoCommandRequest request, ServerCallContext context)
         {
             var resource = (IBoard)context.UserState["resource"];
             var res = await resource.DoCommand(request.Command,
-                context.Deadline - DateTime.UtcNow,
+                context.GetTimeout(),
                 context.CancellationToken).ConfigureAwait(false);
 
             return new DoCommandResponse() { Result = res };
@@ -38,7 +59,7 @@ namespace Viam.Core.Resources.Components.Board
 
                 var val = await interrupt
                     .ValueAsync(request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -61,7 +82,7 @@ namespace Viam.Core.Resources.Components.Board
                 var resource = (IBoard)context.UserState["resource"];
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 var val = await pin.GetAsync(request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -76,13 +97,18 @@ namespace Viam.Core.Resources.Components.Board
             }
         }
 
-        public override Task<GetGeometriesResponse> GetGeometries(GetGeometriesRequest request,
+        public override async Task<GetGeometriesResponse> GetGeometries(GetGeometriesRequest request,
             ServerCallContext context)
         {
             try
             {
                 logger.LogMethodInvocationStart(parameters: [request]);
-                throw new NotImplementedException();
+                var resource = (IBoard)context.UserState["resource"];
+                var res = await resource.GetGeometries(request.Extra, context.GetTimeout(), context.CancellationToken)
+                    .ConfigureAwait(false);
+                var response = new GetGeometriesResponse() { Geometries = { res } };
+                logger.LogMethodInvocationSuccess(results: response);
+                return response;
             }
             catch (Exception ex)
             {
@@ -99,7 +125,7 @@ namespace Viam.Core.Resources.Components.Board
                 var resource = (IBoard)context.UserState["resource"];
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 var val = await pin.GetPwmAsync(request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -123,7 +149,7 @@ namespace Viam.Core.Resources.Components.Board
                 var resource = (IBoard)context.UserState["resource"];
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 var val = await pin.GetPwmFrequencyAsync(request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -148,7 +174,7 @@ namespace Viam.Core.Resources.Components.Board
                 var resource = (IBoard)context.UserState["board"];
                 var reader = await resource.GetAnalogReaderByName(request.AnalogReaderName);
                 var val = await reader
-                    .ReadAsync(request.Extra, context.Deadline - DateTime.UtcNow,
+                    .ReadAsync(request.Extra, context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -172,7 +198,7 @@ namespace Viam.Core.Resources.Components.Board
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 await pin.SetAsync(request.High,
                         request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -196,7 +222,7 @@ namespace Viam.Core.Resources.Components.Board
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 await pin.SetPwmAsync(request.DutyCyclePct,
                         request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -222,7 +248,7 @@ namespace Viam.Core.Resources.Components.Board
                 var pin = await resource.GetGpioPinByName(request.Pin);
                 await pin.SetPwmFrequencyAsync(request.FrequencyHz,
                         request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -247,7 +273,7 @@ namespace Viam.Core.Resources.Components.Board
                 await resource.SetPowerModeAsync(request.PowerMode,
                         request.Duration.ToTimeSpan(),
                         request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 
@@ -262,9 +288,26 @@ namespace Viam.Core.Resources.Components.Board
             }
         }
 
-        public override Task StreamTicks(StreamTicksRequest request,
+        public override async Task StreamTicks(StreamTicksRequest request,
             IServerStreamWriter<StreamTicksResponse> responseStream,
-            ServerCallContext context) => throw new NotImplementedException();
+            ServerCallContext context)
+        {
+            try
+            {
+                logger.LogMethodInvocationStart(parameters: [request]);
+                var resource = (IBoard)context.UserState["resource"];
+                var ticks = resource.StreamTicks(request.PinNames.ToArray(), request.Extra, context.GetTimeout(),
+                    context.CancellationToken);
+                await foreach (var tick in ticks.WithCancellation(context.CancellationToken).ConfigureAwait(false))
+                    await responseStream.WriteAsync(tick, context.CancellationToken).ConfigureAwait(false);
+                logger.LogMethodInvocationSuccess();
+            }
+            catch (Exception ex)
+            {
+                logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override async Task<WriteAnalogResponse> WriteAnalog(WriteAnalogRequest request,
             ServerCallContext context)
@@ -276,7 +319,7 @@ namespace Viam.Core.Resources.Components.Board
                 await resource.WriteAnalogAsync(request.Pin,
                         request.Value,
                         request.Extra,
-                        context.Deadline - DateTime.UtcNow,
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 

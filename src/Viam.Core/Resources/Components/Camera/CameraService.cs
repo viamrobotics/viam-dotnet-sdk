@@ -6,11 +6,13 @@ using System.Threading.Tasks;
 using Google.Protobuf;
 using Viam.Common.V1;
 using Viam.Component.Camera.V1;
+using GetPropertiesRequest = Viam.Component.Camera.V1.GetPropertiesRequest;
+using GetPropertiesResponse = Viam.Component.Camera.V1.GetPropertiesResponse;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
 using Google.Api;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 using Google.Protobuf.WellKnownTypes;
 
 
@@ -22,6 +24,26 @@ namespace Viam.Core.Resources.Components.Camera
         public static Service ServiceName => Service.CameraService;
         public static SubType SubType { get; } = SubType.Camera;
 
+        public override async Task<global::Viam.Common.V1.GetStatusResponse> GetStatus(
+            global::Viam.Common.V1.GetStatusRequest request, ServerCallContext context)
+        {
+            try
+            {
+                logger.LogMethodInvocationStart(parameters: [request]);
+                var resource = (IResourceBase)context.UserState["resource"];
+                var status = await resource.GetStatus(context.GetTimeout(), context.CancellationToken)
+                    .ConfigureAwait(false);
+                var response = new global::Viam.Common.V1.GetStatusResponse() { Result = status };
+                logger.LogMethodInvocationSuccess(results: response);
+                return response;
+            }
+            catch (Exception ex)
+            {
+                logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
         public override async Task<DoCommandResponse> DoCommand(DoCommandRequest request, ServerCallContext context)
         {
             try
@@ -29,7 +51,7 @@ namespace Viam.Core.Resources.Components.Camera
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (ICamera)context.UserState["resource"];
                 var resp = await resource.DoCommand(request.Command,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new DoCommandResponse() { Result = resp };
@@ -51,7 +73,7 @@ namespace Viam.Core.Resources.Components.Camera
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (ICamera)context.UserState["resource"];
                 var resp = await resource.GetGeometries(request.Extra,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new GetGeometriesResponse() { Geometries = { resp } };
@@ -72,7 +94,7 @@ namespace Viam.Core.Resources.Components.Camera
             {
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (ICamera)context.UserState["resource"];
-                var resp = await resource.GetProperties(context.Deadline.ToTimeout(), context.CancellationToken)
+                var resp = await resource.GetProperties(context.GetTimeout(), context.CancellationToken)
                     .ConfigureAwait(false);
 
                 var response = new GetPropertiesResponse()
@@ -103,7 +125,7 @@ namespace Viam.Core.Resources.Components.Camera
                 var resp = await resource.GetImages(
                         request.FilterSourceNames.ToArray(),
                         request.Extra,
-                        context.Deadline.ToTimeout(),
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
                 if (resp is null)
@@ -143,7 +165,7 @@ namespace Viam.Core.Resources.Components.Camera
                 var resp = await resource.GetPointCloud(
                         MimeTypeExtensions.FromGrpc(request.MimeType),
                         request.Extra,
-                        context.Deadline.ToTimeout(),
+                        context.GetTimeout(),
                         context.CancellationToken)
                     .ConfigureAwait(false);
 

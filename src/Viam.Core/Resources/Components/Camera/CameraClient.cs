@@ -10,13 +10,14 @@ using System.Threading.Tasks;
 
 using Viam.Common.V1;
 using Viam.Component.Camera.V1;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
 
 using static System.Net.Mime.MediaTypeNames;
+using GetPropertiesRequest = Viam.Component.Camera.V1.GetPropertiesRequest;
 
 namespace Viam.Core.Resources.Components.Camera
 {
@@ -48,6 +49,27 @@ namespace Viam.Core.Resources.Components.Camera
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => new ValueTask();
 
@@ -165,7 +187,7 @@ namespace Viam.Core.Resources.Components.Camera
                     Logger.LogMethodInvocationSuccess();
                     return response;
                 }
-                Logger.LogMethodInvocationSuccess(results: null); 
+                Logger.LogMethodInvocationSuccess(results: null);
                 return null;
             }
             catch (Exception ex)

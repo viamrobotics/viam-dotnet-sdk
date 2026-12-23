@@ -4,8 +4,10 @@ using System;
 using System.Threading.Tasks;
 using Viam.Common.V1;
 using Viam.Component.Encoder.V1;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using GetPropertiesRequest = Viam.Component.Encoder.V1.GetPropertiesRequest;
+using GetPropertiesResponse = Viam.Component.Encoder.V1.GetPropertiesResponse;
+using Viam.Api;
+using Viam.Api.Resources;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
 
@@ -17,6 +19,26 @@ namespace Viam.Core.Resources.Components.Encoder
         public static Service ServiceName => Service.EncoderService;
         public static SubType SubType { get; } = SubType.Encoder;
 
+        public override async Task<global::Viam.Common.V1.GetStatusResponse> GetStatus(
+            global::Viam.Common.V1.GetStatusRequest request, ServerCallContext context)
+        {
+            try
+            {
+                logger.LogMethodInvocationStart(parameters: [request]);
+                var resource = (IResourceBase)context.UserState["resource"];
+                var status = await resource.GetStatus(context.GetTimeout(), context.CancellationToken)
+                    .ConfigureAwait(false);
+                var response = new global::Viam.Common.V1.GetStatusResponse() { Result = status };
+                logger.LogMethodInvocationSuccess(results: response);
+                return response;
+            }
+            catch (Exception ex)
+            {
+                logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
         public override async Task<DoCommandResponse> DoCommand(DoCommandRequest request, ServerCallContext context)
         {
             try
@@ -24,7 +46,7 @@ namespace Viam.Core.Resources.Components.Encoder
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (IEncoder)context.UserState["resource"];
                 var res = await resource.DoCommand(request.Command,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new DoCommandResponse() { Result = res };
@@ -46,7 +68,7 @@ namespace Viam.Core.Resources.Components.Encoder
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (IEncoder)context.UserState["resource"];
                 var res = await resource.GetGeometries(request.Extra,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new GetGeometriesResponse() { Geometries = { res } };
@@ -68,7 +90,7 @@ namespace Viam.Core.Resources.Components.Encoder
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (IEncoder)context.UserState["resource"];
                 var res = await resource.GetProperties(request.Extra,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new GetPropertiesResponse()
@@ -96,7 +118,7 @@ namespace Viam.Core.Resources.Components.Encoder
                 var resource = (IEncoder)context.UserState["resource"];
                 var res = await resource.GetPosition(request.PositionType,
                     request.Extra,
-                    context.Deadline.ToTimeout(),
+                    context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
 
                 var response = new GetPositionResponse() { PositionType = res.PositionType, Value = res.Position };
@@ -117,7 +139,7 @@ namespace Viam.Core.Resources.Components.Encoder
             {
                 logger.LogMethodInvocationStart(parameters: [request]);
                 var resource = (IEncoder)context.UserState["resource"];
-                await resource.ResetPosition(request.Extra, context.Deadline.ToTimeout(),
+                await resource.ResetPosition(request.Extra, context.GetTimeout(),
                     context.CancellationToken).ConfigureAwait(false);
                 var response = new ResetPositionResponse();
                 logger.LogMethodInvocationSuccess(results: response);

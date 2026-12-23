@@ -11,8 +11,8 @@ using Viam.Component.Gantry.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 
 namespace Viam.Core.Resources.Components.Gantry
 {
@@ -44,6 +44,27 @@ namespace Viam.Core.Resources.Components.Gantry
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => Stop();
 
@@ -117,12 +138,12 @@ namespace Viam.Core.Resources.Components.Gantry
             {
                 Logger.LogMethodInvocationStart(parameters: [Name, positions, speeds]);
                 await Client.MoveToPositionAsync(new MoveToPositionRequest()
-                        {
-                            Name = Name,
-                            PositionsMm = { positions },
-                            SpeedsMmPerSec = { speeds },
-                            Extra = extra
-                        },
+                {
+                    Name = Name,
+                    PositionsMm = { positions },
+                    SpeedsMmPerSec = { speeds },
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -245,6 +266,37 @@ namespace Viam.Core.Resources.Components.Gantry
                 var geometries = res.Geometries.ToArray();
                 Logger.LogMethodInvocationSuccess(results: geometries);
                 return geometries;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+        public async ValueTask<Kinematics> GetKinematics(bool includeCollisionMeshes = false,
+            bool includeVisualMeshes = false,
+            Struct? extra = null,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name, includeCollisionMeshes, includeVisualMeshes]);
+                var res = await Client
+                    .GetKinematicsAsync(new GetKinematicsRequest()
+                    {
+                        Name = Name,
+                        IncludeCollisionMeshes = includeCollisionMeshes,
+                        IncludeVisualMeshes = includeVisualMeshes,
+                        Extra = extra
+                    },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                var kinematics = Kinematics.FromProto(res);
+                Logger.LogMethodInvocationSuccess(results: kinematics);
+                return kinematics;
             }
             catch (Exception ex)
             {

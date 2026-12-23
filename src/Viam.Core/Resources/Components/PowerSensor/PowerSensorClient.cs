@@ -9,8 +9,8 @@ using Viam.Common.V1;
 using Viam.Component.Powersensor.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 
 namespace Viam.Core.Resources.Components.PowerSensor
 {
@@ -44,6 +44,27 @@ namespace Viam.Core.Resources.Components.PowerSensor
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => new ValueTask();
 

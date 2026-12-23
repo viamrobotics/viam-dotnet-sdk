@@ -1,13 +1,15 @@
 ﻿using Microsoft.Extensions.Logging;
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Google.Protobuf.WellKnownTypes;
 using Viam.Common.V1;
 using Viam.Component.Board.V1;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
@@ -53,6 +55,27 @@ namespace Viam.Core.Resources.Components.Board
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => new ValueTask();
 
@@ -112,12 +135,12 @@ namespace Viam.Core.Resources.Components.Board
             {
                 Logger.LogMethodInvocationStart(parameters: [Name, mode, Duration.FromTimeSpan(duration)]);
                 await Client.SetPowerModeAsync(new SetPowerModeRequest()
-                        {
-                            Name = Name,
-                            PowerMode = mode,
-                            Duration = Duration.FromTimeSpan(duration),
-                            Extra = extra
-                        },
+                {
+                    Name = Name,
+                    PowerMode = mode,
+                    Duration = Duration.FromTimeSpan(duration),
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -148,6 +171,52 @@ namespace Viam.Core.Resources.Components.Board
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
                 Logger.LogMethodInvocationSuccess();
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
+        public IAsyncEnumerable<StreamTicksResponse> StreamTicks(string[] interrupts,
+            Struct? extra = null,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name, interrupts]);
+                var request = new StreamTicksRequest() { Name = Name, Extra = extra };
+                request.PinNames.AddRange(interrupts);
+                var call = Client.StreamTicks(request, deadline: timeout.ToDeadline(),
+                    cancellationToken: cancellationToken);
+                return call.ReadAllLogged(Logger, nameof(StreamTicks), cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
+
+        public async ValueTask<Geometry[]> GetGeometries(Struct? extra = null,
+            TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetGeometriesAsync(
+                        new GetGeometriesRequest() { Name = Name, Extra = extra },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                var geometries = res.Geometries.ToArray();
+                Logger.LogMethodInvocationSuccess(results: geometries);
+                return geometries;
             }
             catch (Exception ex)
             {
@@ -318,7 +387,7 @@ namespace Viam.Core.Resources.Components.Board
                 _logger.LogMethodInvocationStart(parameters: [_boardClient.Name, _name, value]);
                 await _boardClient.Client.SetGPIOAsync(
                         new SetGPIORequest()
-                            { Name = _boardClient.Name, Pin = _name, High = value, Extra = extra },
+                        { Name = _boardClient.Name, Pin = _name, High = value, Extra = extra },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -364,12 +433,12 @@ namespace Viam.Core.Resources.Components.Board
             {
                 _logger.LogMethodInvocationStart(parameters: [_boardClient.Name, _name, dutyCyclePct]);
                 await _boardClient.Client.SetPWMAsync(new SetPWMRequest()
-                        {
-                            Name = _boardClient.Name,
-                            Pin = _name,
-                            DutyCyclePct = dutyCyclePct,
-                            Extra = extra
-                        },
+                {
+                    Name = _boardClient.Name,
+                    Pin = _name,
+                    DutyCyclePct = dutyCyclePct,
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -415,12 +484,12 @@ namespace Viam.Core.Resources.Components.Board
             {
                 _logger.LogMethodInvocationStart(parameters: [_boardClient.Name, _name, frequencyHz]);
                 await _boardClient.Client.SetPWMFrequencyAsync(new SetPWMFrequencyRequest()
-                        {
-                            Name = _boardClient.Name,
-                            Pin = _name,
-                            FrequencyHz = frequencyHz,
-                            Extra = extra
-                        },
+                {
+                    Name = _boardClient.Name,
+                    Pin = _name,
+                    FrequencyHz = frequencyHz,
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);

@@ -10,8 +10,9 @@ using Viam.Component.Base.V1;
 using Viam.Core.Clients;
 using Viam.Core.Logging;
 using Viam.Core.Utils;
-using Viam.Contracts;
-using Viam.Contracts.Resources;
+using Viam.Api;
+using Viam.Api.Resources;
+using GetPropertiesRequest = Viam.Component.Base.V1.GetPropertiesRequest;
 
 namespace Viam.Core.Resources.Components.Base
 {
@@ -43,6 +44,27 @@ namespace Viam.Core.Resources.Components.Base
         }
 
         public override DateTime? LastReconfigured => null;
+
+        public override async ValueTask<global::Google.Protobuf.WellKnownTypes.Struct> GetStatus(TimeSpan? timeout = null,
+            CancellationToken cancellationToken = default)
+        {
+            ThrowIfDisposed();
+            try
+            {
+                Logger.LogMethodInvocationStart(parameters: [Name]);
+                var res = await Client.GetStatusAsync(new global::Viam.Common.V1.GetStatusRequest() { Name = Name },
+                        deadline: timeout.ToDeadline(),
+                        cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                Logger.LogMethodInvocationSuccess(results: res.Result);
+                return res.Result;
+            }
+            catch (Exception ex)
+            {
+                Logger.LogMethodInvocationFailure(ex);
+                throw;
+            }
+        }
 
         public override ValueTask StopResource() => Stop();
 
@@ -120,12 +142,12 @@ namespace Viam.Core.Resources.Components.Base
             {
                 Logger.LogMethodInvocationStart(parameters: [Name, angle, velocity]);
                 await Client.SpinAsync(new SpinRequest()
-                        {
-                            Name = Name,
-                            AngleDeg = angle,
-                            DegsPerSec = velocity,
-                            Extra = extra
-                        },
+                {
+                    Name = Name,
+                    AngleDeg = angle,
+                    DegsPerSec = velocity,
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -152,7 +174,7 @@ namespace Viam.Core.Resources.Components.Base
                 await Client
                     .SetPowerAsync(
                         new SetPowerRequest()
-                            { Name = Name, Linear = linear, Angular = angular, Extra = extra },
+                        { Name = Name, Linear = linear, Angular = angular, Extra = extra },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
@@ -177,12 +199,12 @@ namespace Viam.Core.Resources.Components.Base
             {
                 Logger.LogMethodInvocationStart(parameters: [Name, linear, angular]);
                 await Client.SetVelocityAsync(new SetVelocityRequest()
-                        {
-                            Name = Name,
-                            Linear = linear,
-                            Angular = angular,
-                            Extra = extra
-                        },
+                {
+                    Name = Name,
+                    Linear = linear,
+                    Angular = angular,
+                    Extra = extra
+                },
                         deadline: timeout.ToDeadline(),
                         cancellationToken: cancellationToken)
                     .ConfigureAwait(false);
